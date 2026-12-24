@@ -28,7 +28,12 @@
 
   // ---------- small helpers ----------
   let G = null, screen = 'title', tok = 0, arm = null, aim = null, note = '', just = null, busy = false, back = null;
-  const wait = ms => new Promise(r => setTimeout(r, S.opt.fast ? ms * .4 : ms)), any = a => a[Math.floor(Math.random() * a.length)];
+  // Pauses that Skip can cut short: while skip is on, every pause ends at once.
+  let skip = false, skipAt = 0; // skipAt: a quick extra tap on Skip must not roll your own dice
+  const naps = new Set();
+  const pause = ms => skip ? Promise.resolve() : new Promise(r => { const end = () => { naps.delete(end); clearTimeout(t); r(); }, t = setTimeout(end, ms); naps.add(end); });
+  function skipTurn() { skipAt = Date.now(); if (!busy) return; skip = true; [...naps].forEach(f => f()); }
+  const wait = ms => pause(S.opt.fast ? ms * .4 : ms), any = a => a[Math.floor(Math.random() * a.length)];
   const face = p => Art.person(p.who || 'you', p.tint || 0), nm = id => id === 'you' ? S.name : CAST[id].name;
   const chapter = () => { const i = CHAPTERS.findIndex(c => c.steps.some(s => !S.done[s.id])); return i < 0 ? CHAPTERS.length : i; };
   const nextStep = () => STEPS.find(s => s.ch === chapter() && !S.done[s.id]), openStep = s => s === nextStep();
@@ -137,7 +142,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
     const html = `<div class="top ${G.players.length > 2 ? 'many' : ''}">${G.players.map((q, i) => `<button class="pl ${i === G.turn ? 'on' : ''} ${aim !== null && i !== G.turn && q.hp > 0 ? 'aim' : ''} ${q.hp <= 0 ? 'out' : ''}" data-a="pl" data-v="${i}" aria-label="${esc(q.name)}, ${E.value(G, q)}">${face(q)}<span>${esc(q.name)}<b class="big">${E.value(G, q)}</b>${G.mode === 3 ? `<i class="hp"><u class="${q.hp <= 30 ? 'low' : ''}" style="width:${q.hp}%"></u></i>` : ''}</span></button>`).join('')}<button class="icon" style="height:auto" data-a="gmenu" aria-label="Game menu">${ICON.menu}</button></div>
 <div class="mid"><section class="sc"><header><span>${esc(p.name)}'s ${G.mode === 3 ? 'moves' : 'card'}</span><span>${G.mode === 3 ? 'Round ' + G.round : `Turn ${G.round} of ${G.len || n}`}</span></header>${lv ? `<p class="aimline">${lv.text}</p>` : ''}<div class="cats ${G.mode === 2 ? 'r' : ''}">${[0, 1, 2, 3, 4, 5].map(cell).join('')}${bonus}${[6, 7, 8, 9, 10, 11, 12].map(cell).join('')}${G.mode === 2 ? [13, 14, 15, 16].map(cell).join('') : ''}</div></section></div>
 <section class="tray ${rolling ? 'rolling' : ''}"><p class="msg" aria-live="polite">${esc(note || (mine ? (G.left === 3 ? 'Tap the cup to roll' + (G.players.filter(q => q.ai === null).length > 1 ? ', ' + p.name : '') : G.left ? 'Tap dice to hold, or tap a category to score' : 'Choose a category') : ''))}</p><div class="dice">${G.dice.map((d, i) => `<button class="d ${G.hold[i] && G.left < 3 ? 'held' : ''} ${G.left === 3 ? 'idle' : ''}" ${can && G.left ? '' : 'disabled'} data-a="die" data-v="${i}" aria-pressed="${G.hold[i]}" aria-label="Die ${i + 1}: ${d}">${Art.die(d, skin(i))}</button>`).join('')}</div>
-<button class="btn cup" data-a="roll" ${mine && G.left && !allHeld ? '' : 'disabled'}>${Art.cup}<span>${G.left ? `Roll (${G.left === 3 ? G.rolls || 3 : G.left} left)` : 'No rolls left'}</span></button></section>`;
+${p.ai !== null ? `<button class="btn cup skip" data-a="skip" aria-label="Skip to the end of ${esc(p.name)}'s turn">${Art.cup}<span>Skip</span></button>` : `<button class="btn cup" data-a="roll" ${mine && G.left && !allHeld ? '' : 'disabled'}>${Art.cup}<span>${G.left ? `Roll (${G.left === 3 ? G.rolls || 3 : G.left} left)` : 'No rolls left'}</span></button>`}</section>`;
     if (keep) { const pg = $.querySelector('.game'), top = pg.querySelector('.mid').scrollTop; [...pg.children].slice(1).forEach(x => x.remove()); pg.insertAdjacentHTML('beforeend', html); pg.querySelector('.mid').scrollTop = top; } else $.innerHTML = `<div class="page game">${Art.scene(place)}${html}</div>`;
     just = null;
   }
@@ -145,19 +150,19 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   let rolling = false;
   async function doRoll() {
     if (rolling || !G.left || G.hold.every(Boolean)) return false;
-    const my = tok, g = G, idx = [0, 1, 2, 3, 4].filter(i => !G.hold[i]), first = G.left === 3, k = S.opt.fast ? .5 : 1, still = matchMedia('(prefers-reduced-motion:reduce)').matches;
-    const nap = ms => new Promise(r => setTimeout(r, ms * k)), cup = () => $.querySelector('.cup svg'), die = i => $.querySelectorAll('.d')[i];
+    const my = tok, g = G, idx = [0, 1, 2, 3, 4].filter(i => !G.hold[i]), first = G.left === 3, k = S.opt.fast ? .5 : 1, calm = matchMedia('(prefers-reduced-motion:reduce)').matches, still = () => calm || skip;
+    const nap = ms => pause(ms * k), cup = () => $.querySelector('.cup svg'), die = i => $.querySelectorAll('.d')[i];
     const toCup = el => { const a = cup().getBoundingClientRect(), b = el.getBoundingClientRect(); return `translate(${a.left + a.width / 2 - b.left - b.width / 2}px,${a.top + a.height * .2 - b.top - b.height / 2}px)`; };
-    rolling = true; arm = aim = null; $.querySelector('.tray').classList.add('rolling'); Sound.play(idx.length < 3 ? 'few' : 'many');
+    rolling = true; arm = aim = null; $.querySelector('.tray').classList.add('rolling'); if (!skip) Sound.play(idx.length < 3 ? 'few' : 'many');
     try {
-      if (!still) {
+      if (!still()) {
         if (!first) { idx.forEach((i, n) => die(i).animate([{ transform: 'none' }, { transform: toCup(die(i)) + ' scale(.25) rotate(200deg)', opacity: 1, offset: .9 }, { transform: toCup(die(i)) + ' scale(.1)', opacity: 0 }], { duration: 260 * k, delay: n * 30 * k, easing: 'ease-in', fill: 'both' })); await nap(400); }
         if (my !== tok) return false;
-        cup().animate([0, -16, 14, -18, 16, -14, 12, 0].map((a, n) => ({ transform: `translateY(${n % 2 ? -14 : -4}px) rotate(${a}deg)` })), { duration: 520 * k }); await nap(520);
+        if (!skip) cup().animate([0, -16, 14, -18, 16, -14, 12, 0].map((a, n) => ({ transform: `translateY(${n % 2 ? -14 : -4}px) rotate(${a}deg)` })), { duration: 520 * k }); await nap(520);
       }
       if (my !== tok || G !== g) return false;
       E.roll(G); if (G.turn === 0 && G.players[0].ai === null) S.n.rolls = (S.n.rolls || 0) + 1; save(); note = ''; draw();
-      if (!still) {
+      if (!still()) {
         cup().animate([{ transform: 'none' }, { transform: 'translateY(-16px) rotate(-105deg)', offset: .3 }, { transform: 'translateY(-16px) rotate(-105deg)', offset: .7 }, { transform: 'none' }], { duration: 760 * k, easing: 'ease-in-out' });
         idx.forEach((i, n) => {
           const el = die(i), from = toCup(el), spin = (n % 2 ? 1 : -1) * (400 + n * 70), final = el.innerHTML, wait = (150 + n * 55) * k, time = 560 * k;
@@ -175,7 +180,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   async function run() {
     const my = ++tok; busy = false; draw();
     while (G && !G.over && my === tok) {
-      const p = G.players[G.turn]; if (p.ai === null) { busy = false; draw(); return; }
+      skip = false; const p = G.players[G.turn]; if (p.ai === null) { busy = false; draw(); return; }
       busy = true; if (G.left === 3) note = Math.random() < .3 && CAST[p.who] ? `${p.name}: ${any(CAST[p.who].quips)}` : `${p.name} is rolling`; draw(); await wait(900); if (my !== tok) return;
       if (G.left === 3) { await doRoll(); await wait(600); if (my !== tok) return; }
       for (;;) { const k = E.think(G); if (k.hold) { G.hold = k.hold; draw(); await wait(800); if (my !== tok) return; await doRoll(); await wait(600); if (my !== tok) return; } else { await score(k.cat, k.target, my); break; } if (my !== tok) return; }
@@ -184,7 +189,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   }
   async function score(c, target, my = tok) {
     const p = G.players[G.turn], who = p.ai === null && G.players.filter(q => q.ai === null).length === 1 ? 'You' : p.name; busy = true; arm = aim = null;
-    const turn = G.turn, before = G.dice.slice(), col = G.cols.slice(), left = G.left, ev = E.play(G, c, target), hits = ev.hits.map(i => i === 0 && who !== 'You' && G.players[0].who === 'you' ? 'you' : G.players[i].name).join(' and ');
+    const turn = G.turn, round = G.round, before = G.dice.slice(), col = G.cols.slice(), left = G.left, ev = E.play(G, c, target), hits = ev.hits.map(i => i === 0 && who !== 'You' && G.players[0].who === 'you' ? 'you' : G.players[i].name).join(' and ');
     if (turn === 0 && p.ai === null && p.who === 'you') {
       const up1 = (k, by = 1) => { S.n[k] = (S.n[k] || 0) + by; }, fresh1 = left === 2 && ev.v; if (ev.five) S.st.fives++;
       if (c === 10 && ev.v) { up1('large'); if (fresh1) S.n.first10 = 1; } if (c === 12 && fresh1) S.n.first12 = 1; if (c === 8 && ev.v) up1('house'); if (c > 12 && c < 16 && ev.v) up1('flush'); if (ev.extra) S.n.twice = 1;
@@ -193,7 +198,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
     note = { score: ev.v ? `${who} scored ${ev.v} in ${E.CATS[c]}${ev.extra ? `, plus a ${ev.extra} bonus!` : ''}` : `${who} took 0 in ${E.CATS[c]}`, heal: `${ev.chance ? 'Lucky chance! ' : ''}${who} healed ${ev.v}`, poison: `Bad luck! ${who} lost ${ev.v}`, hit: `${who} hit ${hits} for ${ev.v}`, storm: `${ev.chance ? 'Wild chance! ' : ''}${who} hit ${hits} for ${ev.v}`, miss: `${who} missed` }[ev.kind] + (ev.out.length ? `. ${ev.out.map(i => G.players[i].name).join(' and ')} out!` : '');
     save(); Sound.play({ score: ev.v ? 'score' : 'zero', heal: ev.chance ? 'chance' : 'heal', poison: 'chance', hit: 'attack', storm: ev.chance ? 'chance' : 'attack', miss: 'zero' }[ev.kind]);
     // Show the finished card for a moment before the next player's turn appears.
-    const real = { turn: G.turn, dice: G.dice, cols: G.cols, left: G.left, round: G.round }; Object.assign(G, { turn, dice: before, cols: col, left }); just = c; draw(); Object.assign(G, real);
+    const real = { turn: G.turn, dice: G.dice, cols: G.cols, left: G.left, round: G.round }; Object.assign(G, { turn, round, dice: before, cols: col, left }); just = c; skip = false; draw(); Object.assign(G, real);
     await wait(p.ai === null ? 1000 : 1400); note = ''; if (my !== tok) return; if (p.ai === null) run();
   }
   function tapCat(c) {
@@ -240,7 +245,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   }
   function help() {
     const ex = d => `<span style="display:inline-flex;gap:3px;vertical-align:middle">${d.map(n => `<span style="width:28px;height:28px">${Art.die(n)}</span>`).join('')}</span>`;
-    layer(`<div class="sheet"><div style="display:flex;justify-content:space-between;align-items:center"><h2>How to play</h2><button class="btn alt" data-a="shut">Close</button></div><p>Roll five dice up to three times. Between rolls, tap the dice you want to hold. Then tap one category to score. Each category can be used once, so a bad turn may have to score 0.</p>
+    layer(`<div class="sheet"><div style="display:flex;justify-content:space-between;align-items:center"><h2>How to play</h2><button class="btn alt" data-a="shut">Close</button></div><p>Roll five dice up to three times. Between rolls, tap the dice you want to hold. Then tap one category to score. Each category can be used once, so a bad turn may have to score 0.</p><p>While a computer player is rolling, tap the cup to skip to what they scored.</p>
 <h3>Upper categories</h3><p>Ones to sixes: add up the matching dice. ${ex([3, 3, 3, 1, 6])} scores 9 in Threes. Reach 63 in total for a 35-point bonus.</p><h3>Lower categories</h3><div class="list">${[[[4, 4, 4, 2, 5], '3 of a kind: all dice added'], [[4, 4, 4, 4, 5], '4 of a kind: all dice added'], [[2, 2, 5, 5, 5], 'Full house: 25'], [[1, 2, 3, 4, 6], 'Small straight: 30'], [[2, 3, 4, 5, 6], 'Large straight: 40'], [[1, 3, 4, 4, 6], 'Chance: all dice added'], [[6, 6, 6, 6, 6], 'Five of a kind: 50']].map(([d, t]) => `<p>${ex(d)} ${t}</p>`).join('')}</div>
 <p>After scoring 50 in Five of a kind, each extra one adds 100. If its upper category is also filled, it counts as a joker, worth full points in any open lower category.</p><h3>Duplicate</h3><p>15 dice are set aside each turn, and everyone draws from them in the same order. Highest total wins.</p><h3>Rainbow</h3><p>Dice are red, blue or green. Five of one color is a flush, worth 35. Three of one and two of another is a color house, worth 15. An extra five of a kind in one color adds 200 instead of 100.</p>
 <h3>Battle</h3><p>Everyone starts at 100. Upper categories heal you, up to 100. Lower ones take their points from a rival you choose. A used category is locked for three turns. Five of a kind hits every rival for 50 and never locks. Chance is a gamble: half the time it hits everyone, 3 in 10 it heals you, 2 in 10 it hurts you.</p><h3>Credits</h3><p>The story, pictures and music were made for this game. The instruments you hear are from FluidR3 GM by Frank Wen, shared under the MIT license.</p></div>`);
@@ -254,7 +259,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
     resume: () => { G = S.game; Sound.music('play'); enter(); }, stop, step: v => { [...$.querySelectorAll('.veil')].forEach(x => x.remove()); startStep(v); },
     again: v => { shut(); replace(() => begin(CAST[v].mode, [me(), foe(v, CAST[v].lvl)], { map: 1 }, v)); }, rematch: () => back && back(),
     qm: v => { Q.mode = +v; quick(); }, qs: v => { const i = Q.seats.indexOf(v); if (i >= 0) Q.seats[i] = null; else { const k = Q.seats.indexOf(null); if (k < 0) return; Q.seats[k] = v; } const y = $.querySelector('.res').scrollTop; quick(); $.querySelector('.res').scrollTop = y; }, qgo: quickGo,
-    die: v => { if (busy || rolling || G.left === 3 || !G.left) return; G.hold[v] = !G.hold[v]; Sound.play('hold'); arm = aim = null; draw(); save(); }, roll: () => { if (!busy) doRoll(); }, cat: v => tapCat(+v),
+    die: v => { if (busy || rolling || G.left === 3 || !G.left) return; G.hold[v] = !G.hold[v]; Sound.play('hold'); arm = aim = null; draw(); save(); }, roll: () => { if (!busy && Date.now() - skipAt > 600) doRoll(); }, skip: skipTurn, cat: v => tapCat(+v),
     pl: v => { v = +v; if (rolling) return; if (aim !== null && v !== G.turn && G.players[v].hp > 0) return score(aim, v); showCard(v); },
     leave: () => { G = null; title(); }, quit: () => { shut(); ask('Forfeit this game?', 'It will count as a loss.', 'Forfeit', () => finish(true)); },
     opt: v => { S.opt[v] = !S.opt[v]; applyOpt(); save(); options(); }, rename: () => { shut(); naming(() => { if (screen === 'title') title(); }); }, hear: v => { if (['few', 'many', 'five', 'score', 'attack', 'heal', 'chance'].includes(v)) Sound.play(v); else Sound.music(v, { loop: false, then: screen === 'game' ? 'play' : 'title' }); }, sclear: async () => { await Sound.clear(); options(); },
