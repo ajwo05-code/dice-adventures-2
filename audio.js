@@ -1,4 +1,4 @@
-// Built-in music and effects are made on the spot. A player can load their own recordings over any
+// The music in music/ was written for this game; if a file can't load, a simple tune is made on the spot. Effects are always made on the spot. A player can load their own recordings over any
 // slot; those are kept in this browser only (IndexedDB) and are never sent anywhere.
 const Sound = (() => {
   const WORLD = ['noor', 'dusty', 'idris', 'otto', 'juno', 'vesper', 'wren', 'coral', 'bram', 'marrow'];
@@ -14,6 +14,13 @@ const Sound = (() => {
   }
   function tone(f, t, d, v, type, out) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .012); g.gain.exponentialRampToValueAtTime(.0008, t + d); o.connect(g).connect(out); o.start(t); o.stop(t + d + .03); }
   function click(t, v, out, f = 1800) { const n = ac.sampleRate * .05 | 0, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 5; const s = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; q.type = 'bandpass'; q.frequency.value = f; q.Q.value = 2; g.gain.value = v; s.connect(q).connect(g).connect(out); s.start(t); }
+  // Only the last few built-in tunes stay unpacked, because an unpacked tune takes a lot of memory.
+  const FILES = new Set(['title', 'play', 'start', 'adventure', 'chapter', 'win', 'lose', 'tie', ...WORLD.map(w => 'meet-' + w)]), stock = new Map(), failed = new Set();
+  const loading = new Map();
+  function fetchTune(slot) { if (!loading.has(slot)) loading.set(slot, getTune(slot).finally(() => loading.delete(slot))); return loading.get(slot); }
+  async function getTune(slot) {
+    try { const r = await fetch(`music/${slot}.mp3`); if (!r.ok) throw 0; const b = await decode(await r.arrayBuffer()); stock.set(slot, b); while (stock.size > 3) { const k = [...stock.keys()].find(k => k !== slot && !(cur && cur.slot === k)); if (!k) break; stock.delete(k); } } catch (e) { failed.add(slot); }
+  }
   const hz = n => 440 * 2 ** ((n - 69) / 12);
   // Original tunes: root note, beat, chord roots per bar, and a melody in scale steps (. is a rest).
   const TUNES = {
@@ -28,7 +35,9 @@ const Sound = (() => {
   function halt() { gen++; clearInterval(timer); timer = 0; if (node) { try { node.onended = null; node.stop(); } catch (e) {} node = null; } }
   function begin(slot, loop, then) {
     halt(); if (!ac || !opt.music) return;
-    if (own[slot]) { node = ac.createBufferSource(); node.buffer = own[slot]; node.loop = loop; const g = ac.createGain(); g.gain.value = 1.2; node.connect(g).connect(mus); node.start(); if (!loop) node.onended = () => { node = null; cur = null; if (then) music(then); }; return; }
+    const file = own[slot] || stock.get(slot);
+    if (!file && FILES.has(slot) && !failed.has(slot)) { fetchTune(slot).then(() => { if (cur && cur.slot === slot && !node && !timer) begin(cur.slot, cur.loop, cur.then); }); return; }
+    if (file) { node = ac.createBufferSource(); node.buffer = file; node.loop = loop; const g = ac.createGain(); g.gain.value = own[slot] ? 1.2 : 1; node.connect(g).connect(mus); node.start(); if (!loop) node.onended = () => { node = null; cur = null; if (then) music(then); }; return; }
     const i = WORLD.indexOf(slot.slice(5)), T = slot.startsWith('meet-') ? { ...TUNES.meet, root: 55 + (i * 5) % 12, bpm: 104 + i * 5, mel: TUNES.meet.mel.slice(i) + TUNES.meet.mel.slice(0, i) } : TUNES[slot]; if (!T) return;
     const mel = parse(T.mel), len = T.ch.length * 16, mine = gen, dt = 15 / T.bpm; step = 0; next = ac.currentTime + .06;
     const tick = () => {
@@ -45,7 +54,7 @@ const Sound = (() => {
     };
     timer = setInterval(tick, 60); tick();
   }
-  function music(slot, { loop = true, then = null } = {}) { if (cur && cur.slot === slot && loop && (node || timer)) return; cur = { slot, loop, then }; begin(slot, loop, then); }
+  function music(slot, { loop = true, then = null } = {}) { if (cur && cur.slot === slot && loop && cur.loop) return; cur = { slot, loop, then }; begin(slot, loop, then); }
   function stop() { cur = null; halt(); }
   function play(slot) {
     if (!ac || !opt.fx) return; const t = ac.currentTime + .01;
