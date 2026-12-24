@@ -6,7 +6,9 @@ const Engine = (() => {
   const CATS = ['Ones','Twos','Threes','Fours','Fives','Sixes','Three of a kind','Four of a kind','Full house','Small straight','Large straight','Chance','Five of a kind','Red flush','Blue flush','Green flush','Color full house'];
   const MODES = ['Classic','Duplicate','Rainbow','Battle'];
   let rnd = Math.random;
-  const die = () => 1 + Math.floor(rnd() * 6);
+  // A game with G.rs keeps its own repeatable dice, so everyone gets the same daily challenge.
+  const draw = G => { if (G.rs === undefined) return rnd(); G.rs = (G.rs + 0x6D2B79F5) | 0; let t = Math.imul(G.rs ^ G.rs >>> 15, 1 | G.rs); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const die = G => 1 + Math.floor(draw(G) * 6);
   const nCats = m => m === 2 ? 17 : 13;
   const counts = d => { const c = [0,0,0,0,0,0,0]; for (const x of d) c[x]++; return c; };
   const sum = d => d.reduce((a, b) => a + b, 0);
@@ -35,11 +37,13 @@ const Engine = (() => {
     return j || (k.includes(3) && k.includes(2)) ? 15 : 0;
   }
   const upper = p => p.card.b.slice(0, 6).reduce((a, b) => a + (b || 0), 0);
-  const total = p => p.card.b.reduce((a, b) => a + (b || 0), 0) + (upper(p) >= 63 ? 35 : 0) + (p.card.five + p.card.mono) * 100;
+  const total = p => (p.add || 0) + p.card.b.reduce((a, b) => a + (b || 0), 0) + (upper(p) >= 63 ? 35 : 0) + (p.card.five + p.card.mono) * 100;
 
   function newGame(mode, players, ctx = null) {
-    const G = { mode, ctx, players: players.map(p => ({ ...p, card: newCard(), hp: 100, by: null })), turn: 0, round: 1, over: false };
-    if (mode === 1) G.pool = Array.from({ length: 15 }, die);
+    const G = { mode, ctx, players: players.map(p => ({ ...p, card: newCard(), hp: p.hp0 || 100, by: null })), turn: 0, round: 1, over: false };
+    // Trail levels can be shorter, allow fewer rolls, or ask for certain categories.
+    if (ctx) { if (ctx.turns) G.len = ctx.turns; if (ctx.rolls) G.rolls = ctx.rolls; if (ctx.goals) G.goals = ctx.goals; if (ctx.seed !== undefined) G.rs = ctx.seed; }
+    if (mode === 1) G.pool = Array.from({ length: 15 }, () => die(G));
     startTurn(G); return G;
   }
   function startTurn(G) { G.left = 3; G.dice = [1,2,3,4,5]; G.cols = [0,1,2,0,1]; G.hold = Array(5).fill(false); G.pi = 0; }
@@ -47,10 +51,10 @@ const Engine = (() => {
     if (G.left < 1 || G.over) return false;
     if (G.left < 3 && G.hold.every(Boolean)) return false;
     for (let i = 0; i < 5; i++) if (!G.hold[i]) {
-      G.dice[i] = G.mode === 1 ? G.pool[G.pi++] : die();
-      G.cols[i] = Math.floor(rnd() * 3);
+      G.dice[i] = G.mode === 1 ? G.pool[G.pi++] : die(G);
+      G.cols[i] = Math.floor(draw(G) * 3);
     }
-    G.left--; return true;
+    G.left = G.left === 3 && G.rolls === 2 ? 1 : G.left - 1; return true;
   }
   const alive = G => G.players.map((p, i) => i).filter(i => G.players[i].hp > 0);
   const foes = (G, me = G.turn) => alive(G).filter(i => i !== me);
@@ -80,8 +84,8 @@ const Engine = (() => {
     }
     let n = G.turn, wrap = false;
     do { n++; if (n >= G.players.length) { n = 0; wrap = true; } } while (G.players[n].hp <= 0);
-    if (G.mode === 3 ? alive(G).length < 2 : wrap && G.round >= nCats(G.mode)) G.over = true;
-    else { if (wrap) { G.round++; if (G.mode === 1) G.pool = Array.from({ length: 15 }, die); } G.turn = n; startTurn(G); }
+    if (G.mode === 3 ? alive(G).length < 2 : wrap && G.round >= (G.len || nCats(G.mode)) || (G.goals && G.goals.every(k => p.card.b[k] > 0))) G.over = true;
+    else { if (wrap) { G.round++; if (G.mode === 1) G.pool = Array.from({ length: 15 }, () => die(G)); } G.turn = n; startTurn(G); }
     return ev;
   }
   const value = (G, p) => G.mode === 3 ? p.hp : total(p);
@@ -94,6 +98,7 @@ const Engine = (() => {
   const pick = (list, lvl) => { let r = rnd() * 100; for (let i = 0; i < 4; i++) { r -= SKILL[lvl][i]; if (r < 0) return list[Math.min(i, list.length - 1)]; } return list[0]; };
   function worth(G, p, c, d, col) {
     const v = points(G, p, c, d, col);
+    if (G.goals && p.ai !== null) return G.goals.includes(c) ? (v ? 40 : -30) : -c / 10;
     if (G.mode !== 3) return (c < 6 ? v * 1.3 : v) - PAR[c] + (isFive(d) && p.card.b[12] === 50 ? 100 : 0);
     const f = foes(G), n = f.length;
     if (c < 6) return Math.min(v, 100 - p.hp) * (p.hp <= 30 ? 1.7 : p.hp < 60 ? 0.9 : 0.5);

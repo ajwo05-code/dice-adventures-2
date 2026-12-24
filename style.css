@@ -1,3 +1,4 @@
+@font-face{font-family:'Lilita One';src:url(fonts/lilita.woff2) format('woff2');font-display:swap}@font-face{font-family:Nunito;src:url(fonts/nunito.woff2) format('woff2');font-weight:200 1000;font-display:swap}
 :root{color-scheme:dark;--night:#4a0a05;--plum:#7a1a0c;--ink:#33201a;--gold:#fecb32;--coral:#d8401f;--teal:#3f7a3a;--card:#f8ecc8;--soft:#ead7a4}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -82,7 +83,16 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:4px solid #7
 .tray{position:relative;z-index:2}.tray.rolling .d{pointer-events:none}
 @media(min-width:900px) and (orientation:landscape){.btn.cup{width:270px}}
 .btn.cup svg{width:74px;height:74px;left:14px}.tray{gap:14px}.tray.rolling .cup{opacity:1}
-.it>svg{height:60px}.res .sheet>svg{height:150px}.cup svg{flex:none}.sheet .btn.alt{background:#fff}
+/* Star Trail */
+.menu .three{grid-template-columns:repeat(3,1fr);gap:10px}.menu .three .btn{padding:10px 4px;font-size:18px}
+.roll{overflow-y:auto;-webkit-overflow-scrolling:touch;position:relative}.map>.bar{position:relative}.wrap{max-width:860px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}.lead{color:var(--ink);text-align:center;margin-bottom:14px}.lead b{font:400 28px "Lilita One",system-ui}.count{font:400 21px "Lilita One",system-ui;color:var(--gold);white-space:nowrap}
+.places{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.place{position:relative;height:150px;border-radius:18px;overflow:hidden;border:4px solid #92613a;text-align:left}.place span{position:absolute;left:0;right:0;bottom:0;padding:7px 10px;background:#3f0704e8;font-size:14px;line-height:1.25}.place b{font-size:16px}.place.shut .scene{filter:grayscale(.9) brightness(.5)}
+.levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:12px}.lev{background:var(--card);color:var(--ink);border:4px solid #92613a;border-radius:18px;padding:10px 4px;text-align:center;box-shadow:0 5px 0 #0004;font-size:14px;line-height:1.2;display:grid;gap:5px;justify-items:center}.lev .big{font-size:34px}.lev.boss{background:var(--gold)}.lev.shut{background:#b9a988;opacity:.75}
+.stars{display:inline-flex;gap:2px;vertical-align:middle}.stars svg{width:22px;height:22px;fill:#cbb48a;stroke:#7a5a2c;stroke-width:1.4}.stars .on{fill:#ffb81c}.bigstars .stars svg{width:58px;height:58px}.bigstars .on{animation:pop .5s}
+.aimline{padding:0 4px 8px;font-size:15px;font-weight:800;color:#8a1d0c}.cat.want{outline:3px solid #a81f0c;outline-offset:-3px}.sheet .list h3{margin-top:8px}
+@media(max-height:700px){.title{padding-top:14px;padding-bottom:14px}.menu{gap:10px}.fan{margin-top:8px}}
+.lev.shut{background:#cbbb98;opacity:1;color:#6b5a45}.lev.shut .stars{opacity:.4}
+@media(min-width:700px){.places{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}.place{height:210px}.place span{font-size:16px}.place b{font-size:20px}.levels{grid-template-columns:repeat(4,1fr);gap:20px;padding-top:32px}.lev{padding:20px 6px;font-size:18px}.lev .big{font-size:52px}.lev .stars svg{width:32px;height:32px}}
 /* full screen: keep clear of the clock, camera and home bar */
 :root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
 .bar{padding-top:calc(12px + var(--st))}.game{padding-top:calc(10px + var(--st))}.title{padding-top:calc(max(5vh,20px) + var(--st));padding-bottom:calc(max(4vh,20px) + var(--sb))}

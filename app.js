@@ -5,12 +5,13 @@
   const STEPS = CHAPTERS.flatMap((c, i) => c.steps.map(s => ({ ...s, ch: i }))), stepOf = id => STEPS.find(s => s.id === id);
 
   // ---------- saved progress: this browser at once, and the player's own private copy online ----------
-  const fresh = () => ({ v: 1, epoch: 0, t: 0, name: '', look: 0, done: {}, seen: {}, st: { fives: 0, played: [0,0,0,0], won: [0,0,0,0], best: [0,0,0,0], flags: {} }, opt: { music: true, fx: true, fast: false }, game: null });
+  const fresh = () => ({ v: 1, epoch: 0, t: 0, name: '', look: 0, done: {}, seen: {}, st: { fives: 0, played: [0,0,0,0], won: [0,0,0,0], best: [0,0,0,0], flags: {} }, lv: {}, daily: {}, n: {}, dice: 'voyage', opt: { music: true, fx: true, fast: false }, game: null });
   let S = fresh(), db = null, ready = false, timer = 0, writing = false, dirty = false;
+  const fill = x => { const f = fresh(); return { ...f, ...x, st: { ...f.st, ...x.st }, opt: { ...f.opt, ...x.opt } }; }, top = (x, y) => { const o = { ...x }; for (const k in y) o[k] = Math.max(o[k] || 0, y[k]); return o; };
   function merge(a, b) {
-    if (!b || !b.st) return a; if (a.epoch !== b.epoch) return a.epoch > b.epoch ? a : b;
+    if (!b || !b.st) return a; b = fill(b); a = fill(a); if (a.epoch !== b.epoch) return a.epoch > b.epoch ? a : b;
     const n = a.t >= b.t ? a : b, max = (x, y) => x.map((v, i) => Math.max(v, y[i] || 0));
-    return { ...n, name: n.name || a.name || b.name, done: { ...a.done, ...b.done }, seen: { ...a.seen, ...b.seen }, st: { fives: Math.max(a.st.fives, b.st.fives), played: max(a.st.played, b.st.played), won: max(a.st.won, b.st.won), best: max(a.st.best, b.st.best), flags: { ...a.st.flags, ...b.st.flags } } };
+    return { ...n, name: n.name || a.name || b.name, done: { ...a.done, ...b.done }, seen: { ...a.seen, ...b.seen }, lv: top(a.lv, b.lv), daily: top(a.daily, b.daily), n: top(a.n, b.n), st: { fives: Math.max(a.st.fives, b.st.fives), played: max(a.st.played, b.st.played), won: max(a.st.won, b.st.won), best: max(a.st.best, b.st.best), flags: { ...a.st.flags, ...b.st.flags } } };
   }
   try { S = merge(S, JSON.parse(localStorage.getItem('five-dice-voyage'))); } catch (e) {}
   function save() { S.t = Date.now(); try { localStorage.setItem('five-dice-voyage', JSON.stringify(S)); } catch (e) {} dirty = true; clearTimeout(timer); timer = setTimeout(push, 1500); }
@@ -46,8 +47,8 @@
   function title() {
     screen = 'title'; tok++; Sound.music('title');
     $.innerHTML = `<div class="page title">${Art.scene('marrow')}<div><h1>Dice<br>Adventures 2</h1><div class="fan">${[3, 6, 5, 1, 4].map((n, i) => Art.die(n, 'd' + i)).join('')}</div></div><div class="menu">
-${S.game && !S.game.over ? '<button class="btn red" data-a="resume">Resume game</button>' : ''}<button class="btn" data-a="map">${S.seen.c0 ? 'Continue the voyage' : 'Begin the voyage'}</button><button class="btn alt" data-a="quick">Quick game</button>
-<div class="row"><button class="btn alt" data-a="extras">Extras</button><button class="btn alt" data-a="options">Options</button></div><button class="btn alt" data-a="help">How to play</button></div></div>`;
+${S.game && !S.game.over ? '<button class="btn red" data-a="resume">Resume game</button>' : ''}<button class="btn" data-a="map">${S.seen.c0 ? 'Continue the voyage' : 'Begin the voyage'}</button><button class="btn" data-a="trail">Star Trail</button>
+<div class="row"><button class="btn alt" data-a="daily">Daily</button><button class="btn alt" data-a="quick">Quick game</button></div><div class="row three"><button class="btn alt" data-a="extras">Extras</button><button class="btn alt" data-a="options">Options</button><button class="btn alt" data-a="help">Help</button></div></div></div>`;
   }
   const SPOT = { marrow: [50, 44], wren: [15, 15], otto: [44, 14], coral: [84, 17], bram: [84, 47], idris: [16, 43], vesper: [16, 71], noor: [39, 77], dusty: [62, 70], juno: [86, 76] };
   function goMap() {
@@ -83,6 +84,34 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
     v.querySelector('form').onsubmit = e => { e.preventDefault(); S.name = v.querySelector('input').value.trim() || 'Traveler'; v.remove(); save(); then(); };
   }
 
+  // ---------- Star Trail and the daily challenge ----------
+  const starCount = () => Object.values(S.lv).reduce((a, b) => a + b, 0), rank = () => [...Trail.RANKS].reverse().find(x => starCount() >= x[0]), sky = n => `<span class="stars" role="img" aria-label="${n} of 3 stars">${[1, 2, 3].map(i => `<svg viewBox="0 0 24 24" class="${i <= n ? 'on' : ''}"><path d="m12 1.8 3 6.6 7.2.8-5.4 4.8 1.6 7.1L12 17.4l-6.4 3.7L7.2 14 1.8 9.2 9 8.4z"/></svg>`).join('')}</span>`;
+  const today = () => { const d = new Date(), p = x => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+  const cleared = l => S.lv[l.id] > 0, usable = (g, i) => starCount() >= g.need && (i === 0 || cleared(g.levels[i - 1]) || cleared(g.levels[i]) || (i > 1 && cleared(g.levels[i - 2])));
+  let region = 0;
+  const barTop = (back, t, right = '') => `<div class="bar"><button class="icon" data-a="${back}" aria-label="Back">${ICON.back}</button><h2>${t}</h2>${right}</div>`;
+  function trail() {
+    if (!S.name) return naming(trail);
+    screen = 'trail'; tok++; Sound.music('title'); const n = starCount(), up = Trail.RANKS.find(x => x[0] > n);
+    $.innerHTML = `<div class="page map">${barTop('title', 'Star Trail', `<b class="count">${n} / 360</b>`)}<div class="roll"><div class="wrap"><p class="lead"><b>${rank()[1]}</b>${up ? `<br>${up[0] - n} more star${up[0] - n > 1 ? 's' : ''} to become ${/^[aeiou]/i.test(up[1]) ? 'an' : 'a'} ${up[1]}` : ''}</p><div class="places">${Trail.REGIONS.map((g, i) => { const ok = n >= g.need, got = g.levels.reduce((a, l) => a + (S.lv[l.id] || 0), 0); return `<button class="place ${ok ? '' : 'shut'}" data-a="region" data-v="${i}">${Art.scene(g.who)}<span><b>${CAST[g.who].place}</b><br>${ok ? `${got} of 36 stars` : `Opens at ${g.need} stars`}</span></button>`; }).join('')}</div></div></div></div>`;
+  }
+  function openRegion(i) {
+    const g = Trail.REGIONS[i]; if (starCount() < g.need) return layer(`<div class="sheet"><h2>Not open yet</h2><p>You need ${g.need} stars, and you have ${starCount()}. Replay earlier levels to pick up more.</p><div class="foot"><button class="btn" data-a="shut">OK</button></div></div>`);
+    region = +i; screen = 'trail'; $.innerHTML = `<div class="page map">${Art.scene(g.who)}${barTop('trail', CAST[g.who].place)}<div class="roll"><div class="wrap levels">${g.levels.map((l, k) => { const ok = usable(g, k); return `<button class="lev ${ok ? '' : 'shut'} ${k === 11 ? 'boss' : ''}" data-a="level" data-v="${l.id}" ${ok ? '' : 'disabled'} aria-label="Level ${k + 1}, ${l.title}"><b class="big">${k + 1}</b><span>${l.title}</span>${sky(S.lv[l.id] || 0)}</button>`; }).join('')}</div></div></div>`;
+  }
+  function level(id) {
+    const l = Trail.get(id), day = !!l.daily, had = day ? (S.daily[l.daily] || 1) - 1 : S.lv[id] || 0, k = +id.split('-')[1] + 1;
+    layer(`<div class="sheet"><div class="meet">${Art.person(l.foes ? l.foes[0] : l.place)}<div><h2>${day ? 'Daily challenge' : `Level ${k}: ${l.title}`}</h2><p>${l.text}.</p></div></div>${day ? `<p>${(S.n.streak || 0) > 1 ? `Best streak: ${S.n.streak} days. ` : ''}Everyone gets the same dice today.</p>` : ''}<div class="list">${[0, 1, 2].map(i => `<div class="it" style="grid-template-columns:auto 1fr">${sky(i + 1)}<b>${Trail.tell(l, i)}</b></div>`).join('')}</div>${had ? `<p>Your best: ${sky(had)}</p>` : ''}<div class="foot"><button class="btn alt" data-a="shut">Back</button><button class="btn" data-a="go" data-v="${id}">Play</button></div></div>`);
+  }
+  function goLevel(id) { const l = Trail.get(id); replace(() => begin(l.mode, [{ ...me(), hp0: l.hp || 100 }, ...(l.foes || []).map(f => ({ ...foe(f, l.lvl), add: l.add || 0 }))], { level: id, turns: l.turns, rolls: l.rolls, goals: l.goals, seed: l.seed }, l.place)); }
+  function levelEnd(g, won, forfeit) {
+    const id = g.ctx.level, l = Trail.get(id), got = forfeit ? 0 : Trail.stars(l, g, won), was = S.lv[id] || 0, before = starCount(); S.n.levels = (S.n.levels || 0) + 1;
+    if (l.daily) { if (!forfeit) { S.daily[l.daily] = Math.max(S.daily[l.daily] || 0, got + 1); let k = 0; const d = new Date(l.daily + 'T12:00:00Z'); while (S.daily[d.toISOString().slice(0, 10)]) { k++; d.setUTCDate(d.getUTCDate() - 1); } S.n.streak = Math.max(S.n.streak || 0, k); if (got === 3) S.n.daily3 = 1; } }
+    else if (got > was) S.lv[id] = got;
+    const after = starCount(), promoted = Trail.RANKS.find(x => x[0] > before && x[0] <= after), set = Trail.DICE.find(x => x[0] > before && x[0] <= after), i = +id.split('-')[1], nxt = !l.daily && i < 11 && got ? id.split('-')[0] + '-' + (i + 1) : null;
+    return { l, got, nxt, extra: (promoted ? `<p><b>New rank: ${promoted[1]}</b></p>` : '') + (set ? `<p><b>New dice: ${set[2]}.</b> Put them on in Extras.</p>` : ''), next: [1, 2, 3].find(x => x > got) };
+  }
+
   // ---------- quick game ----------
   let Q = { mode: 0, seats: ['me', 'wren', null, null] };
   function quick() {
@@ -95,19 +124,20 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   // ---------- playing ----------
   function begin(mode, players, ctx, place) { G = E.newGame(mode, players, { ...ctx, place }); S.game = G; save(); Sound.music('play'); enter(); }
   function enter() { screen = 'game'; busy = false; arm = aim = just = null; note = ''; run(); }
-  const skin = i => G.mode === 2 ? ['red', 'blue', 'green'][G.cols[i]] : G.players[G.turn].who === 'you' && i < dice() ? 'd' + i : 'plain';
+  const wear = (i, k = S.dice) => k && k !== 'voyage' ? k : i < dice() ? 'd' + i : 'plain';
+  const skin = i => G.mode === 2 ? ['red', 'blue', 'green'][G.cols[i]] : G.players[G.turn].who === 'you' && G.turn === 0 ? wear(i) : 'plain';
   function draw() {
-    if (screen !== 'game') return; const p = G.players[G.turn], mine = p.ai === null && !busy && !rolling, can = mine && G.left < 3, allHeld = G.left < 3 && G.hold.every(Boolean), n = E.nCats(G.mode);
+    if (screen !== 'game') return; const p = G.players[G.turn], mine = p.ai === null && !busy && !rolling, can = mine && G.left < 3, allHeld = G.left < 3 && G.hold.every(Boolean), n = E.nCats(G.mode), lv = G.ctx && G.ctx.level && Trail.get(G.ctx.level);
     const cell = c => {
       const shutC = E.closed(G, p, c), v = G.left < 3 && !rolling ? E.points(G, p, c) : null, b = G.mode === 3, val = b ? (shutC ? '×' + p.card.lock[c] : v ?? '') : shutC ? p.card.b[c] : v ?? '';
-      return `<button class="cat c${c} ${shutC ? (b ? 'lock' : 'done') : can && v > 0 ? 'can' : ''} ${arm === c || aim === c ? 'arm' : ''} ${just === c ? 'just' : ''}" ${shutC || !can ? 'disabled' : ''} data-a="cat" data-v="${c}" aria-label="${E.CATS[c]} ${val === '' ? '' : val}"><span>${SHORT[c]}</span><em>${val}</em></button>`;
+      return `<button class="cat c${c} ${shutC ? (b ? 'lock' : 'done') : can && v > 0 ? 'can' : ''} ${arm === c || aim === c ? 'arm' : ''} ${G.goals && G.goals.includes(c) ? 'want' : ''} ${just === c ? 'just' : ''}" ${shutC || !can ? 'disabled' : ''} data-a="cat" data-v="${c}" aria-label="${E.CATS[c]} ${val === '' ? '' : val}"><span>${SHORT[c]}</span><em>${val}</em></button>`;
     };
     const up = E.upper(p), five = p.card.five + p.card.mono, bonus = G.mode === 3 ? '<div class="bon"><span>Upper heals, lower attacks</span></div>' : `<div class="bon"><span>Bonus at 63: ${up >= 63 ? '+35' : up + '/63'}</span>${five ? `<span>Extra fives +${five * 100}</span>` : ''}</div>`;
     const keep = $.querySelector('.game .scene'), place = (G.ctx && G.ctx.place) || 'marrow';
     const html = `<div class="top ${G.players.length > 2 ? 'many' : ''}">${G.players.map((q, i) => `<button class="pl ${i === G.turn ? 'on' : ''} ${aim !== null && i !== G.turn && q.hp > 0 ? 'aim' : ''} ${q.hp <= 0 ? 'out' : ''}" data-a="pl" data-v="${i}" aria-label="${esc(q.name)}, ${E.value(G, q)}">${face(q)}<span>${esc(q.name)}<b class="big">${E.value(G, q)}</b>${G.mode === 3 ? `<i class="hp"><u class="${q.hp <= 30 ? 'low' : ''}" style="width:${q.hp}%"></u></i>` : ''}</span></button>`).join('')}<button class="icon" style="height:auto" data-a="gmenu" aria-label="Game menu">${ICON.menu}</button></div>
-<div class="mid"><section class="sc"><header><span>${esc(p.name)}'s ${G.mode === 3 ? 'moves' : 'card'}</span><span>${G.mode === 3 ? 'Round ' + G.round : `Turn ${G.round} of ${n}`}</span></header><div class="cats ${G.mode === 2 ? 'r' : ''}">${[0, 1, 2, 3, 4, 5].map(cell).join('')}${bonus}${[6, 7, 8, 9, 10, 11, 12].map(cell).join('')}${G.mode === 2 ? [13, 14, 15, 16].map(cell).join('') : ''}</div></section></div>
+<div class="mid"><section class="sc"><header><span>${esc(p.name)}'s ${G.mode === 3 ? 'moves' : 'card'}</span><span>${G.mode === 3 ? 'Round ' + G.round : `Turn ${G.round} of ${G.len || n}`}</span></header>${lv ? `<p class="aimline">${lv.text}</p>` : ''}<div class="cats ${G.mode === 2 ? 'r' : ''}">${[0, 1, 2, 3, 4, 5].map(cell).join('')}${bonus}${[6, 7, 8, 9, 10, 11, 12].map(cell).join('')}${G.mode === 2 ? [13, 14, 15, 16].map(cell).join('') : ''}</div></section></div>
 <section class="tray ${rolling ? 'rolling' : ''}"><p class="msg" aria-live="polite">${esc(note || (mine ? (G.left === 3 ? 'Tap the cup to roll' + (G.players.filter(q => q.ai === null).length > 1 ? ', ' + p.name : '') : G.left ? 'Tap dice to hold, or tap a category to score' : 'Choose a category') : ''))}</p><div class="dice">${G.dice.map((d, i) => `<button class="d ${G.hold[i] && G.left < 3 ? 'held' : ''} ${G.left === 3 ? 'idle' : ''}" ${can && G.left ? '' : 'disabled'} data-a="die" data-v="${i}" aria-pressed="${G.hold[i]}" aria-label="Die ${i + 1}: ${d}">${Art.die(d, skin(i))}</button>`).join('')}</div>
-<button class="btn cup" data-a="roll" ${mine && G.left && !allHeld ? '' : 'disabled'}>${Art.cup}<span>${G.left ? `Roll (${G.left} left)` : 'No rolls left'}</span></button></section>`;
+<button class="btn cup" data-a="roll" ${mine && G.left && !allHeld ? '' : 'disabled'}>${Art.cup}<span>${G.left ? `Roll (${G.left === 3 ? G.rolls || 3 : G.left} left)` : 'No rolls left'}</span></button></section>`;
     if (keep) { const pg = $.querySelector('.game'), top = pg.querySelector('.mid').scrollTop; [...pg.children].slice(1).forEach(x => x.remove()); pg.insertAdjacentHTML('beforeend', html); pg.querySelector('.mid').scrollTop = top; } else $.innerHTML = `<div class="page game">${Art.scene(place)}${html}</div>`;
     just = null;
   }
@@ -126,7 +156,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
         cup().animate([0, -16, 14, -18, 16, -14, 12, 0].map((a, n) => ({ transform: `translateY(${n % 2 ? -14 : -4}px) rotate(${a}deg)` })), { duration: 520 * k }); await nap(520);
       }
       if (my !== tok || G !== g) return false;
-      E.roll(G); save(); note = ''; draw();
+      E.roll(G); if (G.turn === 0 && G.players[0].ai === null) S.n.rolls = (S.n.rolls || 0) + 1; save(); note = ''; draw();
       if (!still) {
         cup().animate([{ transform: 'none' }, { transform: 'translateY(-16px) rotate(-105deg)', offset: .3 }, { transform: 'translateY(-16px) rotate(-105deg)', offset: .7 }, { transform: 'none' }], { duration: 760 * k, easing: 'ease-in-out' });
         idx.forEach((i, n) => {
@@ -155,7 +185,11 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   async function score(c, target, my = tok) {
     const p = G.players[G.turn], who = p.ai === null && G.players.filter(q => q.ai === null).length === 1 ? 'You' : p.name; busy = true; arm = aim = null;
     const turn = G.turn, before = G.dice.slice(), col = G.cols.slice(), left = G.left, ev = E.play(G, c, target), hits = ev.hits.map(i => i === 0 && who !== 'You' && G.players[0].who === 'you' ? 'you' : G.players[i].name).join(' and ');
-    if (ev.five && turn === 0 && p.ai === null) S.st.fives++;
+    if (turn === 0 && p.ai === null && p.who === 'you') {
+      const up1 = (k, by = 1) => { S.n[k] = (S.n[k] || 0) + by; }, fresh1 = left === 2 && ev.v; if (ev.five) S.st.fives++;
+      if (c === 10 && ev.v) { up1('large'); if (fresh1) S.n.first10 = 1; } if (c === 12 && fresh1) S.n.first12 = 1; if (c === 8 && ev.v) up1('house'); if (c > 12 && c < 16 && ev.v) up1('flush'); if (ev.extra) S.n.twice = 1;
+      if (ev.out.length) up1('ko', ev.out.length); if (ev.out.length > 1) S.n.double = 1;
+    }
     note = { score: ev.v ? `${who} scored ${ev.v} in ${E.CATS[c]}${ev.extra ? `, plus a ${ev.extra} bonus!` : ''}` : `${who} took 0 in ${E.CATS[c]}`, heal: `${ev.chance ? 'Lucky chance! ' : ''}${who} healed ${ev.v}`, poison: `Bad luck! ${who} lost ${ev.v}`, hit: `${who} hit ${hits} for ${ev.v}`, storm: `${ev.chance ? 'Wild chance! ' : ''}${who} hit ${hits} for ${ev.v}`, miss: `${who} missed` }[ev.kind] + (ev.out.length ? `. ${ev.out.map(i => G.players[i].name).join(' and ')} out!` : '');
     save(); Sound.play({ score: ev.v ? 'score' : 'zero', heal: ev.chance ? 'chance' : 'heal', poison: 'chance', hit: 'attack', storm: ev.chance ? 'chance' : 'attack', miss: 'zero' }[ev.kind]);
     // Show the finished card for a moment before the next player's turn appears.
@@ -170,26 +204,32 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   }
 
   // ---------- results ----------
-  const GOALS = [['Lamplighter', 'Win your first game with Marrow', s => s.done.a1], ['Fair winds', 'Finish First light', s => s.done.b3], ['Color sense', 'Finish True colors', s => s.done.c4], ['Far traveler', 'Finish The far shore', s => s.done.d5], ['Keeper', 'Finish the voyage', s => s.done.e2], ['Handful', 'Roll and score 10 fives of a kind', s => s.st.fives >= 10], ['Three hundred', 'Score 300 in Classic', s => s.st.best[0] >= 300], ['Old school', 'Win 10 Classic games', s => s.st.won[0] >= 10], ['Prism', 'Score 400 in Rainbow', s => s.st.best[2] >= 400], ['Rainbow rider', 'Win 10 Rainbow games', s => s.st.won[2] >= 10], ['Mirror match', 'Win 10 Duplicate games', s => s.st.won[1] >= 10], ['Untouched', 'Win a Battle with 100 points left', s => s.st.flags.full], ['Last one standing', 'Win 10 Battle games', s => s.st.won[3] >= 10], ['Gloriously bad', 'Score 5 or less in a full game', s => s.st.flags.low]];
+  const has = x => { const [a, b] = x[3](S); return a >= b; };
   function finish(forfeit) {
-    screen = 'result'; tok++; const g = G, w = E.winners(g), solo = g.players.length === 1, mine = g.players[0].who === 'you' && g.players[0].name === (S.name || 'You'), won = !forfeit && w.length === 1 && w[0] === 0, tie = !forfeit && w.length > 1 && w.includes(0), step = g.ctx && g.ctx.step && stepOf(g.ctx.step), was = GOALS.map(x => !!x[2](S)), v = E.value(g, g.players[0]);
-    if (mine) { S.st.played[g.mode]++; if (!forfeit) { if (g.mode !== 3) S.st.best[g.mode] = Math.max(S.st.best[g.mode], v); if (won && !solo) S.st.won[g.mode]++; if (g.mode === 3 && won && v === 100) S.st.flags.full = 1; if (g.mode !== 3 && v <= 5) S.st.flags.low = 1; } if (step && won) S.done[step.id] = 1; }
-    S.game = null; G = null; save(); const got = GOALS.filter((x, i) => !was[i] && x[2](S)), humans = g.players.filter(p => p.ai === null).length, f = g.players.find(p => p.ai !== null), c = f && CAST[f.who];
-    Sound.music(tie ? 'tie' : won || solo || humans > 1 ? 'win' : 'lose', { loop: false, then: 'title' });
+    screen = 'result'; tok++; const g = G, w = E.winners(g), solo = g.players.length === 1, mine = g.players[0].who === 'you' && g.players[0].name === (S.name || 'You'), won = !forfeit && w.length === 1 && w[0] === 0, tie = !forfeit && w.length > 1 && w.includes(0), step = g.ctx && g.ctx.step && stepOf(g.ctx.step), was = GOALS.map(has), v = E.value(g, g.players[0]);
+    if (mine && !forfeit) {
+      const p = g.players[0], gap = solo ? 0 : v - Math.max(...g.players.slice(1).map(q => E.value(g, q))), full = g.mode !== 3 && !(g.ctx && g.ctx.level && g.round < E.nCats(g.mode)), foesAi = g.players.slice(1).filter(q => q.ai !== null), set = p.card.b.slice(0, E.nCats(g.mode));
+      if (won && !solo) { foesAi.forEach(q => { S.n['v-' + q.who] = (S.n['v-' + q.who] || 0) + 1; }); if (g.mode === 3) { if (v <= 10) S.n.whisker = 1; if (foesAi.length > 2) S.n.trio = 1; } else { if (gap === 1) S.n.one = 1; if (gap >= 100) S.n.slide = 1; } }
+      if (g.mode !== 3 && E.upper(p) >= 63) S.n.bonus = (S.n.bonus || 0) + 1; if (g.mode === 2 && [13, 14, 15].every(c => p.card.b[c] > 0)) S.n.three = 1; if (full && set.every(x => x > 0)) S.n.clean = 1; if (new Date().getHours() < 5) S.n.night = 1;
+    }
+    const trailed = g.ctx && g.ctx.level ? levelEnd(g, won, forfeit) : null;
+    if (mine && !trailed) { S.st.played[g.mode]++; if (!forfeit) { if (g.mode !== 3) S.st.best[g.mode] = Math.max(S.st.best[g.mode], v); if (won && !solo) S.st.won[g.mode]++; if (g.mode === 3 && won && v === 100) S.st.flags.full = 1; if (g.mode !== 3 && v <= 5) S.st.flags.low = 1; } if (step && won) S.done[step.id] = 1; }
+    S.game = null; G = null; save(); const got = GOALS.filter((x, i) => !was[i] && has(x)), humans = g.players.filter(p => p.ai === null).length, f = g.players.find(p => p.ai !== null), c = f && CAST[f.who];
+    Sound.music(trailed ? (trailed.got ? 'win' : 'lose') : tie ? 'tie' : won || solo || humans > 1 ? 'win' : 'lose', { loop: false, then: 'title' });
     const head = forfeit ? 'You left the table' : solo ? `You scored ${v}` : tie ? 'A tie!' : humans > 1 || !won ? `${g.players[w[0]].name} wins!` : 'You win!', line = c && !solo && !forfeit ? (tie ? c.tie : won ? c.lose : g.players[w[0]].ai !== null ? CAST[g.players[w[0]].who].win : '') : '', star = tie || !line ? g.players[forfeit ? 0 : w[0]] : won ? f : g.players[w[0]];
-    $.innerHTML = `<div class="page res">${Art.scene((g.ctx && g.ctx.place) || 'marrow')}<div class="sheet">${face(star)}<h2>${esc(head)}</h2>${line ? `<p>“${line}”</p>` : ''}<table>${g.players.map(p => p).sort((a, b) => E.value(g, b) - E.value(g, a)).map(p => `<tr><td>${esc(p.name)}</td><td>${E.value(g, p)}</td></tr>`).join('')}</table>${got.map(x => `<div class="it" style="width:100%"><span class="tick y">${ICON.tick}</span><span><b>${x[0]}</b><br>${x[1]}</span></div>`).join('')}<div class="foot" style="justify-content:center"><button class="btn alt" data-a="${step || g.ctx.map ? 'map' : 'title'}">${step ? (won ? 'Sail on' : 'Back to map') : 'Done'}</button>${step && won ? '' : '<button class="btn" data-a="rematch">Play again</button>'}</div></div></div>`;
-    back = () => { const pl = g.players.map(p => ({ name: p.name, who: p.who, tint: p.tint, ai: p.ai })); begin(g.mode, pl, g.ctx || {}, g.ctx && g.ctx.place); };
+    $.innerHTML = `<div class="page res">${Art.scene((g.ctx && g.ctx.place) || 'marrow')}<div class="sheet">${face(star)}<h2>${esc(trailed && !forfeit ? (trailed.got ? ['', 'Level cleared', 'Nicely done!', 'Perfect!'][trailed.got] : 'Not quite') : head)}</h2>${trailed ? `<div class="bigstars">${sky(trailed.got)}</div>${trailed.extra}${trailed.next && !forfeit ? `<p>${sky(trailed.next)} ${Trail.tell(trailed.l, trailed.next - 1)}</p>` : ''}` : ''}${line ? `<p>“${line}”</p>` : ''}<table>${g.players.map(p => p).sort((a, b) => E.value(g, b) - E.value(g, a)).map(p => `<tr><td>${esc(p.name)}</td><td>${E.value(g, p)}</td></tr>`).join('')}</table>${got.map(x => `<div class="it" style="width:100%"><span class="tick y">${ICON.tick}</span><span><b>${x[1]}</b><br>${x[2]}</span></div>`).join('')}<div class="foot" style="justify-content:center"><button class="btn alt" data-a="${trailed && !trailed.l.daily ? 'region' : step || (g.ctx && g.ctx.map) ? 'map' : 'title'}" data-v="${region}">${step ? (won ? 'Sail on' : 'Back to map') : trailed && !trailed.l.daily ? 'Levels' : 'Done'}</button>${step && won ? '' : `<button class="btn ${trailed && trailed.nxt ? 'alt' : ''}" data-a="rematch">${trailed ? 'Try again' : 'Play again'}</button>`}${trailed && trailed.nxt ? `<button class="btn" data-a="nextlev" data-v="${trailed.nxt}">Next level</button>` : ''}</div></div></div>`;
+    back = () => { if (trailed) return goLevel(g.ctx.level); const pl = g.players.map(p => ({ name: p.name, who: p.who, tint: p.tint, ai: p.ai })); begin(g.mode, pl, g.ctx || {}, g.ctx && g.ctx.place); };
   }
 
   // ---------- extras, options, help ----------
   let tab = 'dice';
   function extras() {
     $.querySelectorAll('.veil').forEach(v => v.remove()); const n = dice(), st = S.st;
-    const body = { dice: () => DICE.map((d, i) => `<div class="it ${i < n ? '' : 'no'}">${Art.die(i + 1, i < n ? 'd' + i : 'plain')}<span><b>${i < n ? d.name : 'Not found yet'}</b><br>${i < n ? d.text : 'Finish “' + CHAPTERS[i].name + '”.'}</span></div>`).join(''),
-      goals: () => GOALS.map(x => `<div class="it"><span class="tick ${x[2](S) ? 'y' : ''}">${ICON.tick}</span><span><b>${x[0]}</b><br>${x[1]}</span></div>`).join(''),
-      stats: () => E.MODES.map((m, i) => `<div class="it" style="grid-template-columns:1fr auto"><span><b>${m}</b><br>${st.played[i]} played, ${st.won[i]} won</span><span class="big" style="font-size:26px">${i === 3 ? '' : 'Best ' + st.best[i]}</span></div>`).join('') + `<div class="it" style="grid-template-columns:1fr auto"><b>Fives of a kind</b><span class="big" style="font-size:26px">${st.fives}</span></div>`,
+    const body = { dice: () => DICE.map((d, i) => `<div class="it ${i < n ? '' : 'no'}">${Art.die(i + 1, i < n ? 'd' + i : 'plain')}<span><b>${i < n ? d.name : 'Not found yet'}</b><br>${i < n ? d.text : 'Finish “' + CHAPTERS[i].name + '”.'}</span></div>`).join('') + `<h3>Your dice</h3>` + Trail.DICE.map(([k, id, t]) => { const ok = starCount() >= k, on = (S.dice || 'voyage') === id; return `<div class="it ${ok ? '' : 'no'}">${Art.die(5, id === 'voyage' ? 'd1' : id)}<span><b>${t}</b><br>${ok ? 'Unlocked' : `Needs ${k} stars`}</span>${ok ? `<button class="small" data-a="wear" data-v="${id}" ${on ? 'disabled' : ''}>${on ? 'In use' : 'Use'}</button>` : ''}</div>`; }).join(''),
+      goals: () => `<p><b>${GOALS.filter(has).length} of ${GOALS.length}</b> earned</p>` + [...new Set(GOALS.map(x => x[0]))].map(g => `<h3>${g}</h3>` + GOALS.filter(x => x[0] === g).map(x => { const [a, b] = x[3](S), y = a >= b; return `<div class="it"><span class="tick ${y ? 'y' : ''}">${ICON.tick}</span><span><b>${x[1]}</b><br>${x[2]}</span>${b > 1 && !y ? `<b>${Math.min(a, b)}/${b}</b>` : ''}</div>`; }).join('')).join(''),
+      stats: () => E.MODES.map((m, i) => `<div class="it" style="grid-template-columns:1fr auto"><span><b>${m}</b><br>${st.played[i]} played, ${st.won[i]} won</span><span class="big" style="font-size:26px">${i === 3 ? '' : 'Best ' + st.best[i]}</span></div>`).join('') + `<div class="it" style="grid-template-columns:1fr auto"><b>Fives of a kind</b><span class="big" style="font-size:26px">${st.fives}</span></div>` + `<div class="it" style="grid-template-columns:1fr auto"><span><b>Star Trail</b><br>${rank()[1]}</span><span class="big" style="font-size:26px">${starCount()} stars</span></div><div class="it" style="grid-template-columns:1fr auto"><span><b>Daily challenge</b><br>Longest streak ${S.n.streak || 0}</span><span class="big" style="font-size:26px">${Object.keys(S.daily).length} played</span></div>`,
       people: () => Object.entries(CAST).map(([k, c]) => { const met = STEPS.some(s => s.foes[0] === k && s.foes.length === 1 && S.done[s.id]); return `<div class="it ${met ? '' : 'no'}">${met ? Art.person(k) : '<span class="big" style="width:60px;font-size:40px;text-align:center">?</span>'}<span><b>${met ? c.name + ', ' + c.job : 'Someone you have not beaten yet'}</b><br>${met ? c.bio : 'Keep sailing.'}</span></div>`; }).join('') };
-    layer(`<div class="sheet"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Extras</h2><button class="btn alt" data-a="shut">Close</button></div><div class="tabs">${[['dice', 'Special dice'], ['goals', 'Challenges'], ['stats', 'Statistics'], ['people', 'People']].map(([k, t]) => `<button class="${k === tab ? 'on' : ''}" data-a="tab" data-v="${k}">${t}</button>`).join('')}</div><div class="list">${body[tab]()}</div></div>`);
+    layer(`<div class="sheet"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Extras</h2><button class="btn alt" data-a="shut">Close</button></div><div class="tabs">${[['dice', 'Dice'], ['goals', 'Achievements'], ['stats', 'Statistics'], ['people', 'People']].map(([k, t]) => `<button class="${k === tab ? 'on' : ''}" data-a="tab" data-v="${k}">${t}</button>`).join('')}</div><div class="list">${body[tab]()}</div></div>`);
   }
   function options(msg = '') {
     $.querySelectorAll('.veil').forEach(v => v.remove()); const has = Sound.SLOTS.filter(s => Sound.name(s[0])).length, sw = (k, t) => `<div class="it" style="grid-template-columns:1fr auto"><b>${t}</b><button class="small" data-a="opt" data-v="${k}" aria-pressed="${S.opt[k]}">${S.opt[k] ? 'On' : 'Off'}</button></div>`;
@@ -209,6 +249,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   function showCard(i) { const p = G.players[i], n = E.nCats(G.mode); layer(`<div class="sheet"><h2>${esc(p.name)}</h2><div class="cats ${G.mode === 2 ? 'r' : ''}" style="grid-template-columns:1fr 1fr">${Array.from({ length: n }, (_, c) => { const x = E.closed(G, p, c); return `<div class="cat ${x ? 'done' : ''}"><span>${SHORT[c]}</span><em>${G.mode === 3 ? (x ? '×' + p.card.lock[c] : '') : p.card.b[c] ?? ''}</em></div>`; }).join('')}</div><div class="foot"><button class="btn" data-a="shut">Close</button></div></div>`); }
 
   const DO = {
+    trail, region: v => openRegion(+v), level, go: v => { shut(); region = v[0] === 'd' ? region : +v.split('-')[0]; goLevel(v); }, daily: () => S.name ? level('d' + today()) : naming(() => level('d' + today())), nextlev: v => { openRegion(+v.split('-')[0]); level(v); }, wear: v => { S.dice = v; save(); extras(); },
     title, map: () => goMap(), quick, extras: () => { extras(); }, help, options: () => options(), shut, gmenu, tab: v => { tab = v; extras(); },
     resume: () => { G = S.game; Sound.music('play'); enter(); }, stop, step: v => { [...$.querySelectorAll('.veil')].forEach(x => x.remove()); startStep(v); },
     again: v => { shut(); replace(() => begin(CAST[v].mode, [me(), foe(v, CAST[v].lvl)], { map: 1 }, v)); }, rematch: () => back && back(),
@@ -217,7 +258,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
     pl: v => { v = +v; if (rolling) return; if (aim !== null && v !== G.turn && G.players[v].hp > 0) return score(aim, v); showCard(v); },
     leave: () => { G = null; title(); }, quit: () => { shut(); ask('Forfeit this game?', 'It will count as a loss.', 'Forfeit', () => finish(true)); },
     opt: v => { S.opt[v] = !S.opt[v]; applyOpt(); save(); options(); }, rename: () => { shut(); naming(() => { if (screen === 'title') title(); }); }, hear: v => { if (['few', 'many', 'five', 'score', 'attack', 'heal', 'chance'].includes(v)) Sound.play(v); else Sound.music(v, { loop: false, then: screen === 'game' ? 'play' : 'title' }); }, sclear: async () => { await Sound.clear(); options(); },
-    reset: () => ask('Erase all progress?', 'The voyage, statistics, challenges and saved game will be gone for good. Your sounds stay.', 'Erase', () => { const o = S.opt, e = Math.max(Date.now(), S.epoch + 1); S = fresh(); S.opt = o; S.epoch = e; G = null; save(); title(); })
+    reset: () => ask('Erase all progress?', 'The voyage, stars, statistics, achievements and saved game will be gone for good. Your sounds stay.', 'Erase', () => { const o = S.opt, e = Math.max(Date.now(), S.epoch + 1); S = fresh(); S.opt = o; S.epoch = e; G = null; save(); title(); })
   };
   $.addEventListener('click', e => { Sound.unlock(); const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (!['die', 'roll', 'cat', 'hear'].includes(b.dataset.a)) Sound.play('tap'); DO[b.dataset.a](b.dataset.v); });
   applyOpt(); Sound.load(); title(); connect();
