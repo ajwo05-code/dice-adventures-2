@@ -97,3 +97,5 @@ button:focus-visible,input:focus-visible,label:focus-within{outline:4px solid #7
 :root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
 .bar{padding-top:calc(12px + var(--st))}.game{padding-top:calc(10px + var(--st))}.title{padding-top:calc(max(5vh,20px) + var(--st));padding-bottom:calc(max(4vh,20px) + var(--sb))}
 .veil:not(.talk),.res{padding-top:calc(16px + var(--st));padding-bottom:calc(16px + var(--sb))}
+/* opened from the Home Screen, an iPhone reports a page shorter than the screen; --full is the real height (set in index.html) */
+html,body{height:var(--full,100%)}.game{padding-bottom:calc(10px + var(--sb))}.next{bottom:calc(16px + var(--sb))}
