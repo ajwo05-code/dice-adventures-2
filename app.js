@@ -46,7 +46,7 @@
   // ---------- title and map ----------
   function title() {
     screen = 'title'; tok++; Sound.music('title');
-    $.innerHTML = `<div class="page title">${Art.scene('marrow')}<div><h1>Dice<br>Adventures 2</h1><div class="fan">${[3, 6, 5, 1, 4].map((n, i) => Art.die(n, 'd' + i)).join('')}</div></div><div class="menu">
+    $.innerHTML = `<div class="page title">${Art.scene('marrow')}<div><h1>Dice<br>Adventures</h1><div class="fan">${[3, 6, 5, 1, 4].map((n, i) => Art.die(n, 'd' + i)).join('')}</div></div><div class="menu">
 ${S.game && !S.game.over ? '<button class="btn red" data-a="resume">Resume game</button>' : ''}<button class="btn" data-a="map">${S.seen.c0 ? 'Continue the voyage' : 'Begin the voyage'}</button><button class="btn" data-a="trail">Star Trail</button>
 <div class="row"><button class="btn alt" data-a="daily">Daily</button><button class="btn alt" data-a="quick">Quick game</button></div><div class="row three"><button class="btn alt" data-a="extras">Extras</button><button class="btn alt" data-a="options">Options</button><button class="btn alt" data-a="help">Help</button></div></div></div>`;
   }

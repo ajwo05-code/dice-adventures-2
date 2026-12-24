@@ -1,4 +1,4 @@
-# Dice Adventures 2
+# Dice Adventures
 
 A dice game for one to four players, with four modes and a storybook voyage. Runs in the browser with nothing to install.
 
