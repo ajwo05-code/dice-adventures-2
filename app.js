@@ -31,7 +31,7 @@
   const wait = ms => new Promise(r => setTimeout(r, S.opt.fast ? ms * .4 : ms)), any = a => a[Math.floor(Math.random() * a.length)];
   const face = p => Art.person(p.who || 'you', p.tint || 0), nm = id => id === 'you' ? S.name : CAST[id].name;
   const chapter = () => { const i = CHAPTERS.findIndex(c => c.steps.some(s => !S.done[s.id])); return i < 0 ? CHAPTERS.length : i; };
-  const openStep = s => s.ch === chapter() && !S.done[s.id] && (!s.after || CHAPTERS[s.ch].steps.every(x => x.after || S.done[x.id]));
+  const nextStep = () => STEPS.find(s => s.ch === chapter() && !S.done[s.id]), openStep = s => s === nextStep();
   const dice = () => Math.min(5, chapter());
   const layer = (html, cls = '') => { const v = document.createElement('div'); v.className = 'veil ' + cls; v.innerHTML = html; $.appendChild(v); const f = v.querySelector('[data-a]'); if (f) f.focus({ preventScroll: true }); return v; };
   const shut = () => { const v = [...$.querySelectorAll('.veil')].pop(); if (v) v.remove(); };
@@ -50,13 +50,13 @@
 ${S.game && !S.game.over ? '<button class="btn red" data-a="resume">Resume game</button>' : ''}<button class="btn" data-a="map">${S.seen.c0 ? 'Continue the voyage' : 'Begin the voyage'}</button><button class="btn" data-a="trail">Star Trail</button>
 <div class="row"><button class="btn alt" data-a="daily">Daily</button><button class="btn alt" data-a="quick">Quick game</button></div><div class="row three"><button class="btn alt" data-a="extras">Extras</button><button class="btn alt" data-a="options">Options</button><button class="btn alt" data-a="help">Help</button></div></div></div>`;
   }
-  const SPOT = { marrow: [50, 44], wren: [15, 15], otto: [44, 14], coral: [84, 17], bram: [84, 47], idris: [16, 43], vesper: [16, 71], noor: [39, 77], dusty: [62, 70], juno: [86, 76] };
+  const SPOT = { marrow: [50, 44], wren: [15, 15], otto: [44, 14], coral: [39, 77], bram: [16, 71], idris: [16, 43], vesper: [84, 17], noor: [84, 47], dusty: [62, 70], juno: [86, 76] };
   function goMap() {
     if (!S.name) return naming(goMap);
     screen = 'map'; tok++; const ch = chapter(); Sound.music('adventure', { loop: false, then: 'title' });
     const cur = STEPS.filter(openStep), group = cur.find(s => s.after), solo = group ? [] : cur, now = id => solo.find(s => s.foes[0] === id), all = ch === CHAPTERS.length;
-    const met = id => STEPS.some(s => s.foes.length === 1 && s.foes[0] === id && (S.done[s.id] || s.ch <= ch));
-    const order = ['marrow', 'otto', 'wren', 'idris', 'vesper', 'noor', 'dusty', 'juno', 'bram', 'coral'];
+    const met = id => STEPS.some(s => s.foes.length === 1 && s.foes[0] === id && (S.done[s.id] || openStep(s)));
+    const order = ['marrow', 'otto', 'wren', 'idris', 'bram', 'coral', 'dusty', 'juno', 'noor', 'vesper'];
     $.innerHTML = `<div class="page map"><div class="bar"><button class="icon" data-a="title" aria-label="Back to title">${ICON.back}</button><h2>${all ? 'The whole world is open' : esc(CHAPTERS[ch].name)}</h2><button class="icon" data-a="extras" aria-label="Extras">${ICON.menu}</button></div><div class="sea">
 <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><image href="art/map.webp" width="100" height="100" preserveAspectRatio="none"/><path d="M${order.map(k => SPOT[k].join(' ')).join('L')}" fill="none" stroke="#fff3cf" stroke-width="5" stroke-dasharray="3 14" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
 ${order.map(id => { const c = CAST[id], n = now(id), ok = met(id) || all; return `<button class="stop ${n ? 'now' : ok ? (all || STEPS.some(s => s.foes.length === 1 && s.foes[0] === id && S.done[s.id]) ? 'done' : '') : 'shut'}" style="left:${SPOT[id][0]}%;top:${SPOT[id][1]}%" data-a="stop" data-v="${id}"><i>${Art.scene(id, 1)}<span class="face">${Art.person(id)}</span></i><b>${ok ? c.name : '???'}</b></button>`; }).join('')}
@@ -69,7 +69,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   function stop(id) {
     const s = STEPS.find(s => openStep(s) && s.foes.length === 1 && s.foes[0] === id), c = CAST[id], beat = STEPS.some(x => x.foes.length === 1 && x.foes[0] === id && S.done[x.id]);
     if (!s) Sound.music('meet-' + id, { loop: false, then: 'title' });
-    if (!s && !beat) return layer(`<div class="sheet"><h2>Not on the chart yet</h2><p>Win the games marked in gold to sail further.</p><div class="foot"><button class="btn" data-a="shut">OK</button></div></div>`);
+    if (!s && !beat) return layer(`<div class="sheet"><h2>Not on the chart yet</h2><p>Win the game marked in gold to sail further.</p><div class="foot"><button class="btn" data-a="shut">OK</button></div></div>`);
     layer(`<div class="sheet"><div class="meet">${Art.person(id)}<div><h2>${c.name}</h2><p>${c.job}, ${c.place}</p></div></div><p>${c.bio}</p><div class="foot"><button class="btn alt" data-a="shut">Back</button><button class="btn" data-a="${s ? 'step' : 'again'}" data-v="${s ? s.id : id}">Play ${E.MODES[c.mode]}</button></div></div>`);
   }
   function startStep(id) {
