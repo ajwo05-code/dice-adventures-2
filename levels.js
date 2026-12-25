@@ -10,13 +10,14 @@ const Trail = (() => {
   const collect = (r, goals) => { const t = TAB.c[goals.join()], need = Math.max(goals.length, t[Math.max(0, 3 - Math.floor(r / 4))]), g = [need, Math.max(goals.length, Math.min(need - 1, t[1])), Math.max(goals.length, Math.min(need - 2, t[0] - 1))]; return { kind: 'collect', mode: goals.some(c => c > 12) ? 2 : 0, turns: need, goals, marks: g, text: `Score ${list(goals.map(c => NAME[c]))} within ${need} turns`, title: 'Collector' }; };
   const upper = (r, turns) => { const u = TAB.u03[turns - 1], g = [five(u[1]), five(u[3]) + 5, five(u[5]) + 10]; return { kind: 'upper', mode: 0, turns, marks: g.map((x, i) => x + i * 2), text: `Score ${g[0]} in the upper categories in ${turns} turns`, title: 'Top shelf' }; };
   const duel = (r, foe, mode, turns, lvl, add = 0) => ({ kind: 'duel', mode, turns, foes: [foe], lvl, add, marks: [1, 5 + turns * 2, 10 + turns * 5], text: `Beat ${CAST[foe].name} in ${turns} turns` + (mode ? ` of ${E.MODES[mode]}` : '') + (add ? `. They start ${add} ahead` : ''), title: add ? 'Uphill' : 'Duel' });
-  const battle = (r, foes, hp, lvl) => ({ kind: 'battle', mode: 3, foes, hp, lvl, marks: [1, five(hp * .45), five(hp * .75)], text: `Win a Battle against ${list(foes.map(f => CAST[f].name))}` + (hp < 100 ? `. You start with ${hp}` : ''), title: foes.length > 2 ? 'Free-for-all' : 'Battle' });
+  // Rivals in a Battle start below your 100 points, and closer to it the further along the trail you are.
+  const battle = (r, foes, foeHp, lvl) => ({ kind: 'battle', mode: 3, foes, foeHp, lvl, marks: [1, 45, 75], text: `Win a Battle against ${list(foes.map(f => CAST[f].name))}. You start with 100, ${foes.length > 1 ? 'they each' : 'they'} start with ${foeHp}`, title: foes.length > 2 ? 'Free-for-all' : 'Battle' });
   const SETS = [[[6, 8], [9, 6]], [[8, 9], [6, 7]], [[13], [14, 16]], [[15], [13, 16]], [[7], [8, 10]], [[9, 10], [6, 8, 9]], [[10], [6, 7, 8]], [[14], [16, 8]], [[7, 9], [6, 8, 9]], [[9, 10], [8, 9, 10]]];
-  const build = r => { const w = WHO[r], o = k => WHO[(r + k) % 10], home = CAST[w].mode, lv = r < 3 ? 0 : r < 7 ? 1 : 2, m = r % 2 ? 2 : 0; return [
-    score(r, 0, 3 + r % 3), duel(r, w, 0, 4 + r % 3, lv), collect(r, SETS[r][0]), score(r, 2 - m, 5 + r % 2), battle(r, [w], 100, lv), score(r, m, 5, 2),
-    duel(r, w, home || 1, 6, lv), upper(r, 6 - r % 2), collect(r, SETS[r][1]), battle(r, r > 5 ? [o(1), o(2), o(3)] : [o(1), o(2)], 100 - r * 2, lv), r % 3 === 2 ? score(r, m, 8, 2) : score(r, m, 9), { ...duel(r, w, home, home === 2 ? 17 : 13, Math.min(2, lv + 1), r * 2), title: 'Showdown' }
+  const build = r => { const w = WHO[r], o = k => WHO[(r + k) % 10], home = CAST[w].mode, lv = r < 3 ? 0 : r < 7 ? 1 : 2, dl = Math.min(1, lv), m = r % 2 ? 2 : 0; return [
+    score(r, 0, 3 + r % 3), duel(r, w, 0, 4 + r % 3, dl), collect(r, SETS[r][0]), score(r, 2 - m, 5 + r % 2), battle(r, [w], 55 + r * 2, lv), score(r, m, 5, 2),
+    duel(r, w, home || 1, 6, dl), upper(r, 6 - r % 2), collect(r, SETS[r][1]), r > 5 ? battle(r, [o(1), o(2), o(3)], 20 + r * 3, lv) : battle(r, [o(1), o(2)], 38 + r * 2, lv), r % 3 === 2 ? score(r, m, 8, 2) : score(r, m, 9), { ...duel(r, w, home, home === 2 ? 17 : 13, r < 3 ? 1 : dl, Math.min(r * 2, 5)), title: 'Showdown' }
   ].map((l, i) => ({ ...l, id: r + '-' + i, place: w })); };
-  const REGIONS = WHO.map((who, r) => ({ who, need: r * 13, levels: build(r) }));
+  const REGIONS = WHO.map((who, r) => ({ who, levels: build(r) }));
   // Stars earned: 0 is a miss. value is a score, a lead, points left, or the turn a set was finished.
   function stars(l, G, won) {
     const p = G.players[0]; let v;

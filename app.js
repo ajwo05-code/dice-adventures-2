@@ -78,7 +78,7 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
     layer(`<div class="sheet"><div class="meet">${Art.person(id)}<div><h2>${c.name}</h2><p>${c.job}, ${c.place}</p></div></div><p>${c.bio}</p><div class="foot"><button class="btn alt" data-a="shut">Back</button><button class="btn" data-a="${s ? 'step' : 'again'}" data-v="${s ? s.id : id}">Play ${E.MODES[c.mode]}</button></div></div>`);
   }
   function startStep(id) {
-    const s = stepOf(id), go = () => { Sound.music(s.foes.length === 1 ? 'meet-' + s.foes[0] : 'start', s.foes.length === 1 ? { loop: false, then: 'start' } : {}); talk(s.talk || CAST[s.foes[0]].hello.map(t => s.foes[0] + '|' + t), s.foes[0], () => begin(s.mode, [me(), ...s.foes.map(f => foe(f, s.easy ? 0 : CAST[f].lvl))], { step: id }, s.foes[0])); };
+    const s = stepOf(id), go = () => { Sound.music(s.foes.length === 1 ? 'meet-' + s.foes[0] : 'start', s.foes.length === 1 ? { loop: false, then: 'start' } : {}); talk(s.talk || CAST[s.foes[0]].hello.map(t => s.foes[0] + '|' + t), s.foes[0], () => begin(s.mode, [me(), ...s.foes.map(f => ({ ...foe(f, s.easy ? 0 : CAST[f].lvl), hp0: s.foeHp }))], { step: id }, s.foes[0])); };
     replace(go);
   }
   const me = () => ({ name: S.name || 'You', who: 'you', tint: S.look, ai: null }), foe = (id, l) => ({ name: CAST[id].name, who: id, ai: l });
@@ -92,28 +92,30 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   // ---------- Star Trail and the daily challenge ----------
   const starCount = () => Object.values(S.lv).reduce((a, b) => a + b, 0), rank = () => [...Trail.RANKS].reverse().find(x => starCount() >= x[0]), sky = n => `<span class="stars" role="img" aria-label="${n} of 3 stars">${[1, 2, 3].map(i => `<svg viewBox="0 0 24 24" class="${i <= n ? 'on' : ''}"><path d="m12 1.8 3 6.6 7.2.8-5.4 4.8 1.6 7.1L12 17.4l-6.4 3.7L7.2 14 1.8 9.2 9 8.4z"/></svg>`).join('')}</span>`;
   const today = () => { const d = new Date(), p = x => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-  const cleared = l => S.lv[l.id] > 0, usable = (g, i) => starCount() >= g.need && (i === 0 || cleared(g.levels[i - 1]) || cleared(g.levels[i]) || (i > 1 && cleared(g.levels[i - 2])));
+  const cleared = l => S.lv[l.id] > 0, before = l => Trail.all[Trail.all.indexOf(l) - 1],
+    // A level opens once the one before it has been cleared, across places too. Anything already cleared can be replayed.
+    usable = l => cleared(l) || !before(l) || cleared(before(l)), isOpen = g => g.levels.some(usable), prior = g => CAST[Trail.REGIONS[Trail.REGIONS.indexOf(g) - 1].who].place;
   let region = 0;
   const barTop = (back, t, right = '') => `<div class="bar"><button class="icon" data-a="${back}" aria-label="Back">${ICON.back}</button><h2>${t}</h2>${right}</div>`;
   function trail() {
     if (!S.name) return naming(trail);
     screen = 'trail'; tok++; Sound.music('title'); const n = starCount(), up = Trail.RANKS.find(x => x[0] > n);
-    $.innerHTML = `<div class="page map">${barTop('title', 'Star Trail', `<b class="count">${n} / 360</b>`)}<div class="roll"><div class="wrap"><p class="lead"><b>${rank()[1]}</b>${up ? `<br>${up[0] - n} more star${up[0] - n > 1 ? 's' : ''} to become ${/^[aeiou]/i.test(up[1]) ? 'an' : 'a'} ${up[1]}` : ''}</p><div class="places">${Trail.REGIONS.map((g, i) => { const ok = n >= g.need, got = g.levels.reduce((a, l) => a + (S.lv[l.id] || 0), 0); return `<button class="place ${ok ? '' : 'shut'}" data-a="region" data-v="${i}">${Art.scene(g.who, 1)}<span><b>${CAST[g.who].place}</b><br>${ok ? `${got} of 36 stars` : `Opens at ${g.need} stars`}</span></button>`; }).join('')}</div></div></div></div>`;
+    $.innerHTML = `<div class="page map">${barTop('title', 'Star Trail', `<b class="count">${n} / 360</b>`)}<div class="roll"><div class="wrap"><p class="lead"><b>${rank()[1]}</b>${up ? `<br>${up[0] - n} more star${up[0] - n > 1 ? 's' : ''} to become ${/^[aeiou]/i.test(up[1]) ? 'an' : 'a'} ${up[1]}` : ''}</p><div class="places">${Trail.REGIONS.map((g, i) => { const ok = isOpen(g), got = g.levels.reduce((a, l) => a + (S.lv[l.id] || 0), 0); return `<button class="place ${ok ? '' : 'shut'}" data-a="region" data-v="${i}">${Art.scene(g.who, 1)}<span><b>${CAST[g.who].place}</b><br>${ok ? `${got} of 36 stars` : `Finish ${prior(g)} to open`}</span></button>`; }).join('')}</div></div></div></div>`;
   }
   function openRegion(i) {
-    const g = Trail.REGIONS[i]; if (starCount() < g.need) return layer(`<div class="sheet"><h2>Not open yet</h2><p>You need ${g.need} stars, and you have ${starCount()}. Replay earlier levels to pick up more.</p><div class="foot"><button class="btn" data-a="shut">OK</button></div></div>`);
-    region = +i; screen = 'trail'; $.innerHTML = `<div class="page map">${Art.scene(g.who)}${barTop('trail', CAST[g.who].place)}<div class="roll"><div class="wrap levels">${g.levels.map((l, k) => { const ok = usable(g, k); return `<button class="lev ${ok ? '' : 'shut'} ${k === 11 ? 'boss' : ''}" data-a="level" data-v="${l.id}" ${ok ? '' : 'disabled'} aria-label="Level ${k + 1}, ${l.title}"><b class="big">${k + 1}</b><span>${l.title}</span>${sky(S.lv[l.id] || 0)}</button>`; }).join('')}</div></div></div>`;
+    const g = Trail.REGIONS[i]; if (!isOpen(g)) return layer(`<div class="sheet"><h2>Not open yet</h2><p>Clear every level in ${prior(g)} first.</p><div class="foot"><button class="btn" data-a="shut">OK</button></div></div>`);
+    region = +i; screen = 'trail'; $.innerHTML = `<div class="page map">${Art.scene(g.who)}${barTop('trail', CAST[g.who].place)}<div class="roll"><div class="wrap levels">${g.levels.map((l, k) => { const ok = usable(l); return `<button class="lev ${ok ? '' : 'shut'} ${k === 11 ? 'boss' : ''}" data-a="level" data-v="${l.id}" ${ok ? '' : 'disabled'} aria-label="Level ${k + 1}, ${l.title}"><b class="big">${k + 1}</b><span>${l.title}</span>${sky(S.lv[l.id] || 0)}</button>`; }).join('')}</div></div></div>`;
   }
   function level(id) {
     const l = Trail.get(id), day = !!l.daily, had = day ? (S.daily[l.daily] || 1) - 1 : S.lv[id] || 0, k = +id.split('-')[1] + 1;
     layer(`<div class="sheet"><div class="meet">${Art.person(l.foes ? l.foes[0] : l.place)}<div><h2>${day ? 'Daily challenge' : `Level ${k}: ${l.title}`}</h2><p>${l.text}.</p></div></div>${day ? `<p>${(S.n.streak || 0) > 1 ? `Best streak: ${S.n.streak} days. ` : ''}Everyone gets the same dice today.</p>` : ''}<div class="list">${[0, 1, 2].map(i => `<div class="it" style="grid-template-columns:auto 1fr">${sky(i + 1)}<b>${Trail.tell(l, i)}</b></div>`).join('')}</div>${had ? `<p>Your best: ${sky(had)}</p>` : ''}<div class="foot"><button class="btn alt" data-a="shut">Back</button><button class="btn" data-a="go" data-v="${id}">Play</button></div></div>`);
   }
-  function goLevel(id) { const l = Trail.get(id); replace(() => begin(l.mode, [{ ...me(), hp0: l.hp || 100 }, ...(l.foes || []).map(f => ({ ...foe(f, l.lvl), add: l.add || 0 }))], { level: id, turns: l.turns, rolls: l.rolls, goals: l.goals, seed: l.seed }, l.place)); }
+  function goLevel(id) { const l = Trail.get(id); if (!l.daily) region = +id.split('-')[0]; replace(() => begin(l.mode, [me(), ...(l.foes || []).map(f => ({ ...foe(f, l.lvl), add: l.add || 0, hp0: l.foeHp }))], { level: id, turns: l.turns, rolls: l.rolls, goals: l.goals, seed: l.seed }, l.place)); }
   function levelEnd(g, won, forfeit) {
     const id = g.ctx.level, l = Trail.get(id), got = forfeit ? 0 : Trail.stars(l, g, won), was = S.lv[id] || 0, before = starCount(); S.n.levels = (S.n.levels || 0) + 1;
     if (l.daily) { if (!forfeit) { S.daily[l.daily] = Math.max(S.daily[l.daily] || 0, got + 1); let k = 0; const d = new Date(l.daily + 'T12:00:00Z'); while (S.daily[d.toISOString().slice(0, 10)]) { k++; d.setUTCDate(d.getUTCDate() - 1); } S.n.streak = Math.max(S.n.streak || 0, k); if (got === 3) S.n.daily3 = 1; } }
     else if (got > was) S.lv[id] = got;
-    const after = starCount(), promoted = Trail.RANKS.find(x => x[0] > before && x[0] <= after), set = Trail.DICE.find(x => x[0] > before && x[0] <= after), i = +id.split('-')[1], nxt = !l.daily && i < 11 && got ? id.split('-')[0] + '-' + (i + 1) : null;
+    const after = starCount(), promoted = Trail.RANKS.find(x => x[0] > before && x[0] <= after), set = Trail.DICE.find(x => x[0] > before && x[0] <= after), at = Trail.all.indexOf(l), nxt = !l.daily && got && Trail.all[at + 1] ? Trail.all[at + 1].id : null;
     return { l, got, nxt, extra: (promoted ? `<p><b>New rank: ${promoted[1]}</b></p>` : '') + (set ? `<p><b>New dice: ${set[2]}.</b> Put them on in Extras.</p>` : ''), next: [1, 2, 3].find(x => x > got) };
   }
 
@@ -121,13 +123,14 @@ ${group ? `<div class="next"><button class="btn red" data-a="step" data-v="${gro
   let Q = { mode: 0, seats: ['me', 'wren', null, null] };
   function quick() {
     screen = 'quick'; const used = Q.seats.filter(Boolean);
-    $.innerHTML = `<div class="page res">${Art.scene('otto')}<div class="sheet" style="text-align:left;justify-items:stretch"><h2>Quick game</h2><div class="seg">${E.MODES.map((m, i) => `<button class="${i === Q.mode ? 'on' : ''}" data-a="qm" data-v="${i}">${m}</button>`).join('')}</div><p>${['The original rules: 13 turns, highest score wins.', 'Everyone plays the same 15 dice each turn. Best choices win.', 'Colored dice, four extra categories, 17 turns.', 'Start at 100. Lower categories attack, upper ones heal. Last one standing wins.'][Q.mode]}</p>
+    $.innerHTML = `<div class="page res">${Art.scene('otto')}<div class="sheet" style="text-align:left;justify-items:stretch"><h2>Quick game</h2><div class="seg">${E.MODES.map((m, i) => `<button class="${i === Q.mode ? 'on' : ''}" data-a="qm" data-v="${i}">${m}</button>`).join('')}</div><p>${['The original rules: 13 turns, highest score wins.', 'Everyone plays the same 15 dice each turn. Best choices win.', 'Colored dice, four extra categories, 17 turns.', 'Start at 100. Lower categories attack, upper ones heal. Last one standing wins. If you play alone, the computer players start with less.'][Q.mode]}</p>
 <h3>Players (${used.length} of 4)</h3><div class="pick">${['me', 'p2', 'p3', 'p4', ...Object.keys(CAST)].map(k => `<button class="${Q.seats.includes(k) ? 'on' : ''}" aria-pressed="${Q.seats.includes(k)}" data-a="qs" data-v="${k}">${CAST[k] ? Art.person(k) : Art.person('you', k === 'me' ? S.look : +k[1] - 1)}${k === 'me' ? 'You' : CAST[k] ? CAST[k].name : 'Friend ' + (k[1] - 1)}</button>`).join('')}</div><p class="note">Friends share this device and take turns.</p><div class="foot"><button class="btn alt" data-a="title">Back</button><button class="btn" data-a="qgo" ${used.length < (Q.mode === 3 ? 2 : 1) ? 'disabled' : ''}>Play</button></div></div></div>`;
   }
   function quickGo() { const p = Q.seats.filter(Boolean).map(k => k === 'me' ? me() : CAST[k] ? foe(k, CAST[k].lvl) : { name: 'Friend ' + (k[1] - 1), who: 'you', tint: +k[1] - 1, ai: null }); p.sort((a, b) => (a.ai !== null) - (b.ai !== null)); replace(() => begin(Q.mode, p, {}, (p.find(x => x.ai !== null) || { who: any(Object.keys(CAST)) }).who)); }
 
   // ---------- playing ----------
-  function begin(mode, players, ctx, place) { G = E.newGame(mode, players, { ...ctx, place }); S.game = G; save(); Sound.music('play'); enter(); }
+  // One person against computers in a Battle: the more rivals there are, the less each one starts with.
+  function begin(mode, players, ctx, place) { const ai = players.filter(p => p.ai !== null); if (mode === 3 && players.length - ai.length === 1) ai.forEach(p => p.hp0 = p.hp0 || [0, 75, 50, 42][ai.length]); G = E.newGame(mode, players, { ...ctx, place }); S.game = G; save(); Sound.music('play'); enter(); }
   function enter() { screen = 'game'; busy = false; arm = aim = just = null; note = ''; run(); }
   const wear = (i, k = S.dice) => k && k !== 'voyage' ? k : i < dice() ? 'd' + i : 'plain';
   const skin = i => G.mode === 2 ? ['red', 'blue', 'green'][G.cols[i]] : G.players[G.turn].who === 'you' && G.turn === 0 ? wear(i) : 'plain';
