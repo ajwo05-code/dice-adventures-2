@@ -7,7 +7,22 @@ const Sound = (() => {
     ['few', 'Rolling 1-2 dice'], ['many', 'Rolling 3-5 dice'], ['five', 'Five of a kind'], ['score', 'Scoring'], ['attack', 'Battle attack'], ['heal', 'Battle heal'], ['chance', 'Battle chance']];
   const opt = { music: true, fx: true };
   let ac, mus, fx, own = {}, names = {}, cur = null, node = null, timer = 0, step = 0, next = 0, gen = 0;
+  // iPhones and iPads mute web page sound when the ringer is on silent, unless the page says it plays media like a music app.
+  // Older ones lack that setting, but a silent clip playing in a normal audio player has the same effect.
+  let hush = null;
+  function loud() {
+    const on = (opt.music || opt.fx) && !document.hidden, s = navigator.audioSession;
+    if (s) { try { s.type = opt.music || opt.fx ? 'playback' : 'ambient'; } catch (e) {} return; }
+    if (!/iP(hone|ad|od)/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
+    if (!hush) {
+      const n = 8000, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (at, t) => [...t].forEach((c, i) => { b[at + i] = c.charCodeAt(0); });
+      w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44);
+      hush = new Audio('data:audio/wav;base64,' + btoa(String.fromCharCode(...b))); hush.loop = true; hush.setAttribute('playsinline', '');
+    }
+    if (on) { if (hush.paused) { const p = hush.play(); if (p) p.catch(() => {}); } } else hush.pause();
+  }
   function unlock() {
+    loud();
     if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ac = new C(); mus = ac.createGain(); fx = ac.createGain(); mus.gain.value = .5; fx.gain.value = .8; mus.connect(ac.destination); fx.connect(ac.destination); decodeAll(); }
     if (ac.state !== 'running') ac.resume().catch(() => {});
     if (cur && !node && !timer) begin(cur.slot, cur.loop, cur.then);
@@ -99,7 +114,7 @@ const Sound = (() => {
   let saved = true;
   async function set(slot, x) { unlock(); let b; try { b = await decode(x.data); } catch (e) { return false; } own[slot] = b; names[slot] = x.name; delete mem[slot]; try { await tx('readwrite', s => s.put({ name: x.name, data: x.data }, slot)); } catch (e) { saved = false; } if (cur && cur.slot === slot) begin(cur.slot, cur.loop, cur.then); return true; }
   async function clear() { own = {}; names = {}; mem = {}; try { await tx('readwrite', s => s.clear()); } catch (e) {} if (cur) begin(cur.slot, cur.loop, cur.then); }
-  function setOpt(k, v) { opt[k] = v; if (k === 'music') { if (v && cur) begin(cur.slot, cur.loop, cur.then); else halt(); } }
-  document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume().catch(() => {}); });
-  return { SLOTS, unlock, music, stop, play, load, add, set, clear, setOpt, opt, name: s => names[s], persisted: () => saved, dbg: () => ({ own: Object.keys(own), cur, live: !!(node || timer), ac: ac && ac.state }) };
+  function setOpt(k, v) { opt[k] = v; if (ac) loud(); if (k === 'music') { if (v && cur) begin(cur.slot, cur.loop, cur.then); else halt(); } }
+  document.addEventListener('visibilitychange', () => { if (ac) { loud(); document.hidden ? ac.suspend() : ac.resume().catch(() => {}); } });
+  return { SLOTS, unlock, music, stop, play, load, add, set, clear, setOpt, opt, name: s => names[s], persisted: () => saved, dbg: () => ({ own: Object.keys(own), cur, live: !!(node || timer), ac: ac && ac.state, hush: hush && !hush.paused, session: navigator.audioSession && navigator.audioSession.type }) };
 })();
